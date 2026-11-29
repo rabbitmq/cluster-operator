@@ -247,9 +247,10 @@ func applyStsOverride(instance *rabbitmqv1beta1.RabbitmqCluster, scheme *runtime
 		sts.Spec.Template.Spec = patchedPodSpec
 	}
 
-	// Unconditionally restore operator-controlled identity fields that must not be overridden.
+	// Unconditionally restore the operator-controlled identity that must not be overridden.
+	// AutomountServiceAccountToken is left as overridden: setting it to false only reduces access,
+	// and RabbitMQ 4.1+ peer discovery doesn't use the token.
 	sts.Spec.Template.Spec.ServiceAccountName = instance.ChildResourceName(serviceAccountName)
-	sts.Spec.Template.Spec.AutomountServiceAccountToken = new(true)
 
 	return nil
 }
