@@ -35,13 +35,18 @@ func NoWarningsCondition(resources []runtime.Object, oldCondition *RabbitmqClust
 				goto assignLastTransitionTime
 			}
 
-			limitMemory := resource.Spec.Template.Spec.Containers[0].Resources.Limits["memory"]
-			requestMemory := resource.Spec.Template.Spec.Containers[0].Resources.Requests["memory"]
-			if (!limitMemory.IsZero() && !requestMemory.IsZero()) && !equality.Semantic.DeepEqual(limitMemory, requestMemory) {
-				condition.Status = corev1.ConditionFalse
-				condition.Reason = "MemoryRequestAndLimitDifferent"
-				condition.Message = "RabbitMQ container memory resource request and limit must be equal"
-				goto assignLastTransitionTime
+			for _, container := range resource.Spec.Template.Spec.Containers {
+				if container.Name != "rabbitmq" {
+					continue
+				}
+				limitMemory := container.Resources.Limits["memory"]
+				requestMemory := container.Resources.Requests["memory"]
+				if (!limitMemory.IsZero() && !requestMemory.IsZero()) && !equality.Semantic.DeepEqual(limitMemory, requestMemory) {
+					condition.Status = corev1.ConditionFalse
+					condition.Reason = "MemoryRequestAndLimitDifferent"
+					condition.Message = "RabbitMQ container memory resource request and limit must be equal"
+					goto assignLastTransitionTime
+				}
 			}
 
 			condition.Status = corev1.ConditionTrue
