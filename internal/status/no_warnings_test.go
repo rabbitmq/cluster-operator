@@ -22,6 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
+const rabbitmqContainerName = "rabbitmq"
+
 var _ = Describe("NoWarnings", func() {
 	It("is true if no resource limits are set", func() {
 		sts := &appsv1.StatefulSet{
@@ -31,6 +33,7 @@ var _ = Describe("NoWarnings", func() {
 					Spec: corev1.PodSpec{
 						Containers: []corev1.Container{
 							{
+								Name:      rabbitmqContainerName,
 								Resources: corev1.ResourceRequirements{},
 							},
 						},
@@ -79,6 +82,33 @@ var _ = Describe("NoWarnings", func() {
 			Expect(condition.Reason).To(Equal("NoWarnings"))
 			Expect(condition.Message).To(BeEmpty())
 		})
+	})
+
+	It("is true if only a container before the rabbitmq container has different memory request and limit", func() {
+		sts := noMemoryWarningStatefulSet()
+		sts.Spec.Template.Spec.Containers = append([]corev1.Container{sidecarContainer("32Mi", "64Mi")}, sts.Spec.Template.Spec.Containers...)
+		condition := rabbitmqstatus.NoWarningsCondition([]runtime.Object{sts}, nil)
+
+		Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+		Expect(condition.Reason).To(Equal("NoWarnings"))
+	})
+
+	It("is false if the rabbitmq container is not the first container and its memory request does not match the limit", func() {
+		sts := memoryWarningStatefulSet()
+		sts.Spec.Template.Spec.Containers = append([]corev1.Container{sidecarContainer("64Mi", "64Mi")}, sts.Spec.Template.Spec.Containers...)
+		condition := rabbitmqstatus.NoWarningsCondition([]runtime.Object{sts}, nil)
+
+		Expect(condition.Status).To(Equal(corev1.ConditionFalse))
+		Expect(condition.Reason).To(Equal("MemoryRequestAndLimitDifferent"))
+	})
+
+	It("is true if no container is named rabbitmq", func() {
+		sts := &appsv1.StatefulSet{}
+		sts.Spec.Template.Spec.Containers = []corev1.Container{sidecarContainer("32Mi", "64Mi")}
+		condition := rabbitmqstatus.NoWarningsCondition([]runtime.Object{sts}, nil)
+
+		Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+		Expect(condition.Reason).To(Equal("NoWarnings"))
 	})
 
 	It("is unknown when the StatefulSet does not exist", func() {
@@ -277,6 +307,7 @@ func memoryWarningStatefulSet() *appsv1.StatefulSet {
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{
 						{
+							Name: rabbitmqContainerName,
 							Resources: corev1.ResourceRequirements{
 								Limits: map[corev1.ResourceName]resource.Quantity{
 									"memory": resource.MustParse("100Mi"),
@@ -297,6 +328,7 @@ func noMemoryWarningStatefulSet() *appsv1.StatefulSet {
 	sts := &appsv1.StatefulSet{}
 	sts.Spec.Template.Spec.Containers = []corev1.Container{
 		{
+			Name: rabbitmqContainerName,
 			Resources: corev1.ResourceRequirements{
 				Limits: map[corev1.ResourceName]resource.Quantity{
 					"memory": resource.MustParse("100Mi"),
@@ -309,4 +341,18 @@ func noMemoryWarningStatefulSet() *appsv1.StatefulSet {
 	}
 
 	return sts
+}
+
+func sidecarContainer(requestMemory, limitMemory string) corev1.Container {
+	return corev1.Container{
+		Name: "sidecar",
+		Resources: corev1.ResourceRequirements{
+			Limits: map[corev1.ResourceName]resource.Quantity{
+				"memory": resource.MustParse(limitMemory),
+			},
+			Requests: map[corev1.ResourceName]resource.Quantity{
+				"memory": resource.MustParse(requestMemory),
+			},
+		},
+	}
 }
