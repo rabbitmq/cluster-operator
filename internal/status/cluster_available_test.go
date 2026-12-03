@@ -49,6 +49,53 @@ var _ = Describe("ClusterAvailable", func() {
 			})
 		})
 
+		When("all published service endpoints are not ready", func() {
+			BeforeEach(func() {
+				notReady := false
+				childServiceEndpointSlice.Endpoints = []discoveryv1.Endpoint{
+					{
+						Addresses: []string{"1.2.3.4"},
+						Conditions: discoveryv1.EndpointConditions{
+							Ready:   &notReady,
+							Serving: &notReady,
+						},
+					},
+				}
+			})
+
+			It("returns a condition with state false", func() {
+				condition := rabbitmqstatus.ClusterAvailableCondition([]runtime.Object{childServiceEndpointSlice}, existingCondition)
+
+				Expect(condition.Status).To(Equal(corev1.ConditionFalse))
+				Expect(condition.Reason).To(Equal("NoEndpointsAvailable"))
+				Expect(condition.Message).NotTo(BeEmpty())
+			})
+		})
+
+		When("at least one published service endpoint is ready", func() {
+			BeforeEach(func() {
+				notReady := false
+				ready := true
+				childServiceEndpointSlice.Endpoints = []discoveryv1.Endpoint{
+					{
+						Addresses:  []string{"1.2.3.4"},
+						Conditions: discoveryv1.EndpointConditions{Ready: &notReady},
+					},
+					{
+						Addresses:  []string{"5.6.7.8"},
+						Conditions: discoveryv1.EndpointConditions{Ready: &ready},
+					},
+				}
+			})
+
+			It("returns a condition with state true", func() {
+				condition := rabbitmqstatus.ClusterAvailableCondition([]runtime.Object{childServiceEndpointSlice}, existingCondition)
+
+				Expect(condition.Status).To(Equal(corev1.ConditionTrue))
+				Expect(condition.Reason).To(Equal("AtLeastOneEndpointAvailable"))
+			})
+		})
+
 		When("no service endpoint is published", func() {
 			BeforeEach(func() {
 				childServiceEndpointSlice.Endpoints = []discoveryv1.Endpoint{
