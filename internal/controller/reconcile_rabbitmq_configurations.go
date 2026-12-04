@@ -35,14 +35,6 @@ func (r *RabbitmqClusterReconciler) annotateIfNeeded(ctx context.Context, logger
 
 	switch b := builder.(type) {
 
-	case *resource.RabbitmqPluginsConfigMapBuilder:
-		if operationResult != controllerutil.OperationResultUpdated {
-			return nil
-		}
-		obj = &corev1.ConfigMap{}
-		objName = rmq.ChildResourceName(resource.PluginsConfigName)
-		annotationKey = pluginsUpdateAnnotation
-
 	case *resource.ServerConfigMapBuilder:
 		if operationResult != controllerutil.OperationResultUpdated || !b.UpdateRequiresStsRestart {
 			return nil
