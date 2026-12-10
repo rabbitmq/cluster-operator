@@ -146,7 +146,8 @@ jobs:
       - name: Kind Cluster
         uses: helm/kind-action@v1
         with:
-          version: v0.31.0
+          version: v0.33.0
+          node_image: kindest/node:v1.36.4
 
       - name: Install OLM
         run: |

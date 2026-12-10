@@ -13,10 +13,10 @@ on:
     branches: [ "main" ]
 
 env:
-  # Taken from https://github.com/kubernetes-sigs/kind/releases/tag/v0.31.0
+  # Taken from https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0
   # The image here should be listed under 'Images built for this release' for the version of kind in listed below
-  KIND_VERSION: "v0.31.0"
-  KIND_NODE_IMAGE: "kindest/node:v1.35.0"
+  KIND_VERSION: "v0.33.0"
+  KIND_NODE_IMAGE: "kindest/node:v1.37.0"
   KIND_OLDEST_NODE_IMAGE: "kindest/node:v1.31.14"
   # TODO: bump this to a version post kubebuilder v4 upgrade
   BASELINE_UPGRADE_VERSION: v2.12.0
