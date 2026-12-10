@@ -73,7 +73,7 @@ func main() {
 		probeAddr               string
 		secureMetrics           bool
 		enableHTTP2             bool
-		defaultRabbitmqImage    = "rabbitmq:4.3.4-management"
+		defaultRabbitmqImage    = "rabbitmq:4.4.1-management"
 		controlRabbitmqImage    = false
 		defaultUserUpdaterImage = "ghcr.io/rabbitmq/default-user-credential-updater:1.0.14"
 		defaultImagePullSecrets = ""
