@@ -109,7 +109,8 @@ jobs:
           # config (olm/kind-config-local-registry.yaml) needs kind v0.27+
           # to pick this node image's containerd, which is well past that.
           # https://kind.sigs.k8s.io/docs/user/local-registry/
-          node_image: kindest/node:v1.35.1
+          version: v0.33.0
+          node_image: kindest/node:v1.36.4
 
       - name: Configure node registry mirror
         # Kind's containerd config_path patch (olm/kind-config-local-registry.yaml)
