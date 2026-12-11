@@ -3,7 +3,7 @@ kind: RabbitmqCluster
 metadata:
   name: mtls-inter-node
 spec:
-  image: rabbitmq:4.3.4-management
+  image: rabbitmq:4.4.1-management
   replicas: 3
   tls:
     interNode:
