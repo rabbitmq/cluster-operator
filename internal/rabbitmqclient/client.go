@@ -36,8 +36,18 @@ const (
 	servicePortNameManagementTLS = "management-tls"
 )
 
+// defaultUserSecretName returns the Secret that holds the default user credentials:
+// the user-provided Secret when spec.secretBackend.externalSecret is set, otherwise
+// the operator-generated <cluster>-default-user Secret.
+func defaultUserSecretName(rmq *rabbitmqv1beta1.RabbitmqCluster) string {
+	if rmq.ExternalSecretEnabled() {
+		return rmq.Spec.SecretBackend.ExternalSecret.Name
+	}
+	return rmq.ChildResourceName("default-user")
+}
+
 func readDefaultUserCredentials(ctx context.Context, k8sClient client.Reader, rmq *rabbitmqv1beta1.RabbitmqCluster) (username string, password string, err error) {
-	secretName := rmq.ChildResourceName("default-user")
+	secretName := defaultUserSecretName(rmq)
 	secret := &corev1.Secret{}
 	if err := k8sClient.Get(ctx, types.NamespacedName{
 		Name:      secretName,

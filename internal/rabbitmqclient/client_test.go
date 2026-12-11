@@ -109,6 +109,33 @@ var _ = Describe("RabbitMQ Client", func() {
 			})
 		})
 
+		Context("when spec.secretBackend.externalSecret is set", func() {
+			BeforeEach(func() {
+				rmq.Spec.SecretBackend.ExternalSecret.Name = "my-external-secret"
+				externalSecret := &corev1.Secret{
+					Name:      "my-external-secret",
+					Namespace: namespace,
+					Data: map[string][]byte{
+						"username": []byte("external-user"),
+						"password": []byte("external-password"),
+					},
+				}
+				// the operator-generated Secret may still exist (e.g. left over from before the
+				// external Secret was configured); it must not be used
+				k8sClient = fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithObjects(rmq, secret, externalSecret).
+					Build()
+			})
+
+			It("reads the credentials from the external Secret", func() {
+				info, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.Username).To(Equal("external-user"))
+				Expect(info.Password).To(Equal("external-password"))
+			})
+		})
+
 		Context("when the secret does not exist", func() {
 			BeforeEach(func() {
 				k8sClient = fake.NewClientBuilder().
