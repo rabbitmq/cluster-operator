@@ -3125,6 +3125,41 @@ default_pass = {{ .Data.data.password }}
 				})
 			})
 
+			When("automountServiceAccountToken is set in the override", func() {
+				It("keeps automountServiceAccountToken false and the operator serviceAccountName", func() {
+					instance.Spec.Override.StatefulSet = &rabbitmqv1beta1.StatefulSet{
+						Spec: &rabbitmqv1beta1.StatefulSetSpec{
+							Template: &rabbitmqv1beta1.PodTemplateSpec{
+								Spec: &corev1.PodSpec{
+									AutomountServiceAccountToken: new(false),
+								},
+							},
+						},
+					}
+					stsBuilder := builder.StatefulSet()
+					Expect(stsBuilder.Update(statefulSet)).To(Succeed())
+					Expect(statefulSet.Spec.Template.Spec.AutomountServiceAccountToken).To(PointTo(BeFalse()))
+					Expect(statefulSet.Spec.Template.Spec.ServiceAccountName).To(Equal(instance.ChildResourceName("server")))
+				})
+			})
+
+			When("the override sets a pod spec without automountServiceAccountToken", func() {
+				It("keeps the default automountServiceAccountToken true", func() {
+					instance.Spec.Override.StatefulSet = &rabbitmqv1beta1.StatefulSet{
+						Spec: &rabbitmqv1beta1.StatefulSetSpec{
+							Template: &rabbitmqv1beta1.PodTemplateSpec{
+								Spec: &corev1.PodSpec{
+									PriorityClassName: "high",
+								},
+							},
+						},
+					}
+					stsBuilder := builder.StatefulSet()
+					Expect(stsBuilder.Update(statefulSet)).To(Succeed())
+					Expect(statefulSet.Spec.Template.Spec.AutomountServiceAccountToken).To(PointTo(BeTrue()))
+				})
+			})
+
 			When("hostPath volumes are added in the override", func() {
 				It("removes hostPath volumes from the override", func() {
 					instance.Spec.Override.StatefulSet = &rabbitmqv1beta1.StatefulSet{
