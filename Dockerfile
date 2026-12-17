@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # ---------------------------------------
 ARG DOCKER_REGISTRY=docker.io
-FROM ${DOCKER_REGISTRY}/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS etc-builder
+FROM ${DOCKER_REGISTRY}/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS etc-builder
 
 
 RUN echo "rabbitmq-cluster-operator:x:1000:" > /etc/group && \
