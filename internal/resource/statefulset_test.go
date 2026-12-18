@@ -893,7 +893,7 @@ var _ = Describe("StatefulSet", func() {
 				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
 				Expect(container.Ports).To(ContainElement(expectedPort))
 			},
-			EntryDescription("%s plugin is enabled"),
+			func(plugin, _ string, _ int) string { return plugin + " plugin is enabled" },
 			Entry(nil, "rabbitmq_mqtt", "mqtt", 1883),
 			Entry(nil, "rabbitmq_web_mqtt", "web-mqtt", 15675),
 			Entry(nil, "rabbitmq_stomp", "stomp", 61613),
