@@ -278,7 +278,7 @@ var _ = Context("Services", func() {
 						}
 						Expect(svc.Spec.Ports).To(ConsistOf(amqpsPort, managementTLSPort, prometheusTLSPort, expectedPort))
 					},
-					EntryDescription("%s plugin is enabled"),
+					func(plugin, _ string, _ int, _ *string) string { return plugin + " plugin is enabled" },
 					Entry(nil, "rabbitmq_mqtt", "mqtts", 8883, new("mqtts")),
 					Entry(nil, "rabbitmq_web_mqtt", "web-mqtt-tls", 15676, new("https")),
 					Entry(nil, "rabbitmq_stomp", "stomps", 61614, new("stomp.github.io/stomp-tls")),
@@ -576,7 +576,7 @@ var _ = Context("Services", func() {
 					}
 					Expect(svc.Spec.Ports).To(ContainElement(expectedPort))
 				},
-				EntryDescription("%s plugin is enabled"),
+				func(plugin, _ string, _ int, _ *string) string { return plugin + " plugin is enabled" },
 				Entry(nil, "rabbitmq_mqtt", "mqtt", 1883, new("mqtt")),
 				Entry(nil, "rabbitmq_web_mqtt", "web-mqtt", 15675, new("http")),
 				Entry(nil, "rabbitmq_stomp", "stomp", 61613, new("stomp.github.io/stomp")),
