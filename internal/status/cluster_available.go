@@ -42,7 +42,8 @@ func ClusterAvailableCondition(resources []runtime.Object,
 			}
 
 			for _, endpoint := range resource.Endpoints {
-				if len(endpoint.Addresses) > 0 {
+				// A nil Ready condition must be interpreted as ready (see discoveryv1.EndpointConditions).
+				if len(endpoint.Addresses) > 0 && (endpoint.Conditions.Ready == nil || *endpoint.Conditions.Ready) {
 					condition.Status = corev1.ConditionTrue
 					condition.Reason = "AtLeastOneEndpointAvailable"
 					goto assignLastTransitionTime
