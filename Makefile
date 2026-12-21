@@ -55,9 +55,9 @@ CONTROLLER_TOOLS_VERSION ?= v0.23.0
 GOVULNCHECK_VERSION ?= v1.11.0
 YJ_VERSION ?= v5.1.0
 YTT_VERSION ?= v0.56.0
-CMCTL_VERSION ?= v2.6.2
+CMCTL_VERSION ?= v2.7.0
 KIND_VERSION ?= v0.33.0
-CERT_MANAGER_VERSION ?= v1.15.1
+CERT_MANAGER_VERSION ?= v1.22.0
 
 # go-install-tool will 'go install' any package with custom target and name of binary, if it doesn't exist
 # $1 - target path with name of binary
@@ -409,7 +409,7 @@ wait-for-webhook: ## Wait for webhook CA bundles to be injected and the webhook 
 	@echo "Waiting for the webhook service to be reachable..."
 	@timeout 120s bash -c 'until out=$$($(KUBECTL) create --dry-run=server -f config/samples/rabbitmq_v1beta1_rabbitmqcluster.yaml 2>&1); do if echo "$$out" | grep -qE "connection refused|x509|certificate"; then sleep 2; else break; fi; done' || (echo "Timeout waiting for webhook service" && exit 1)
 
-cert-manager: cmctl ## Setup cert-manager. Use CERT_MANAGER_VERSION to customise the version e.g. CERT_MANAGER_VERSION="v1.15.1"
+cert-manager: cmctl ## Setup cert-manager. Use CERT_MANAGER_VERSION to customise the version e.g. CERT_MANAGER_VERSION="v1.22.0"
 	@echo "Installing Cert Manager"
 	$(KUBECTL) apply -f https://github.com/cert-manager/cert-manager/releases/download/$(CERT_MANAGER_VERSION)/cert-manager.yaml
 	"$(CMCTL)" check api --wait=5m --namespace cert-manager
