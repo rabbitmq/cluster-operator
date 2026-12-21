@@ -90,6 +90,28 @@ var _ = Describe("RabbitMQ Client", func() {
 				Expect(info.BaseURL).To(Equal("https://test-cluster-server-1.test-cluster-nodes.test-namespace.svc:15671"))
 			})
 
+			It("includes management.path_prefix in the base URL for non-TLS", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.path_prefix = /operator/"
+				info, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("http://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15672/operator"))
+			})
+
+			It("includes management.path_prefix in the base URL for TLS", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.path_prefix = /operator"
+				rmq.Spec.TLS.SecretName = "tls-secret"
+				rmq.Spec.TLS.DisableNonTLSListeners = true
+				info, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("https://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15671/operator"))
+			})
+
+			It("returns an error when additionalConfig cannot be parsed", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "[broken"
+				_, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).To(MatchError(ContainSubstring("failed to load spec.rabbitmq.additionalConfig")))
+			})
+
 			It("returns an HTTP transport for TLS with correct ServerName", func() {
 				rmq.Spec.TLS.SecretName = "tls-secret"
 				rmq.Spec.TLS.DisableNonTLSListeners = true
@@ -176,6 +198,35 @@ var _ = Describe("RabbitMQ Client", func() {
 				info, err := getClientInfoForService(ctx, k8sClient, rmq)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(info.BaseURL).To(Equal("https://test-cluster.test-namespace.svc:15671"))
+			})
+
+			It("includes management.path_prefix in the base URL for non-TLS", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.path_prefix = /operator/"
+				info, err := getClientInfoForService(ctx, k8sClient, rmq)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("http://test-cluster.test-namespace.svc:15672/operator"))
+			})
+
+			It("includes management.path_prefix in the base URL for TLS", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.path_prefix = /operator"
+				rmq.Spec.TLS.SecretName = "tls-secret"
+				rmq.Spec.TLS.DisableNonTLSListeners = true
+				rabbitmqService.Spec.Ports = []corev1.ServicePort{
+					{Name: "management-tls", Port: 15671, Protocol: corev1.ProtocolTCP},
+				}
+				k8sClient = fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithObjects(rmq, secret, rabbitmqService).
+					Build()
+				info, err := getClientInfoForService(ctx, k8sClient, rmq)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("https://test-cluster.test-namespace.svc:15671/operator"))
+			})
+
+			It("returns an error when additionalConfig cannot be parsed", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "[broken"
+				_, err := getClientInfoForService(ctx, k8sClient, rmq)
+				Expect(err).To(MatchError(ContainSubstring("failed to load spec.rabbitmq.additionalConfig")))
 			})
 
 			It("returns an HTTP transport for TLS with correct ServerName", func() {
