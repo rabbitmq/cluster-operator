@@ -12,7 +12,9 @@ package controllers_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"testing"
 	"time"
 
 	"k8s.io/utils/ptr"
@@ -36,10 +38,12 @@ import (
 	k8sresource "k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	runtimeClient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
@@ -1639,4 +1643,78 @@ func verifyTLSErrorEvents(ctx context.Context, rabbitmqCluster *rabbitmqv1beta1.
 	tlsEventTimeout := 5 * time.Second
 	tlsRetry := 1 * time.Second
 	Eventually(func() string { return aggregateEventMsgs(ctx, rabbitmqCluster, "TLSError") }, tlsEventTimeout, tlsRetry).Should(ContainSubstring(expectedError))
+}
+
+func TestReconcilePluginsConfigMap(t *testing.T) {
+	ctx := t.Context()
+	g := NewWithT(t)
+	scheme := runtime.NewScheme()
+	g.Expect(clientgoscheme.AddToScheme(scheme)).To(Succeed())
+	g.Expect(rabbitmqv1beta1.AddToScheme(scheme)).To(Succeed())
+
+	cluster := &rabbitmqv1beta1.RabbitmqCluster{
+		Name:      "rabbitmq",
+		Namespace: "default",
+		Spec: rabbitmqv1beta1.RabbitmqClusterSpec{
+			Image:    "rabbitmq:4.3.4-management",
+			Replicas: new(int32(1)),
+			Rabbitmq: rabbitmqv1beta1.RabbitmqClusterConfigurationSpec{
+				AdditionalPlugins: []rabbitmqv1beta1.Plugin{"rabbitmq_federation"},
+			},
+			Persistence: rabbitmqv1beta1.RabbitmqClusterPersistenceSpec{
+				Storage: new(k8sresource.MustParse("10Gi")),
+			},
+		},
+	}
+	configKey := types.NamespacedName{Namespace: cluster.Namespace, Name: cluster.ChildResourceName(resource.PluginsConfigName)}
+	serverConfigKey := types.NamespacedName{Namespace: cluster.Namespace, Name: cluster.ChildResourceName(resource.ServerConfigMapName)}
+	stopAfterPlugins := errors.New("stop reconciliation after the plugin ConfigMap")
+	const marker = "rabbitmq.com/pluginsUpdatedAt"
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cluster).
+		WithStatusSubresource(cluster).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, c runtimeClient.WithWatch, obj runtimeClient.Object, opts ...runtimeClient.CreateOption) error {
+				if _, ok := obj.(*corev1.ConfigMap); ok && runtimeClient.ObjectKeyFromObject(obj) == serverConfigKey {
+					return stopAfterPlugins
+				}
+				return c.Create(ctx, obj, opts...)
+			},
+			Patch: func(ctx context.Context, c runtimeClient.WithWatch, obj runtimeClient.Object, patch runtimeClient.Patch, opts ...runtimeClient.PatchOption) error {
+				if _, ok := obj.(*corev1.ConfigMap); ok && runtimeClient.ObjectKeyFromObject(obj) == configKey {
+					return errors.New("plugin ConfigMap patch failed")
+				}
+				return c.Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	reconciler := &controllers.RabbitmqClusterReconciler{
+		Client: c, APIReader: c, Scheme: scheme, Recorder: record.NewFakeRecorder(100),
+	}
+	request := ctrl.Request{NamespacedName: runtimeClient.ObjectKeyFromObject(cluster)}
+
+	_, err := reconciler.Reconcile(ctx, request)
+	g.Expect(err).To(MatchError(stopAfterPlugins))
+	config := &corev1.ConfigMap{}
+	g.Expect(c.Get(ctx, configKey, config)).To(Succeed())
+	g.Expect(config.Annotations).NotTo(HaveKey(marker))
+	g.Expect(config.Data["enabled_plugins"]).To(ContainSubstring("rabbitmq_federation"))
+
+	g.Expect(c.Get(ctx, request.NamespacedName, cluster)).To(Succeed())
+	cluster.Spec.Rabbitmq.AdditionalPlugins = []rabbitmqv1beta1.Plugin{"rabbitmq_shovel"}
+	g.Expect(c.Update(ctx, cluster)).To(Succeed())
+
+	_, err = reconciler.Reconcile(ctx, request)
+	g.Expect(c.Get(ctx, configKey, config)).To(Succeed())
+	g.Expect(config.Data["enabled_plugins"]).To(ContainSubstring("rabbitmq_shovel"))
+	g.Expect(config.Annotations).To(HaveKey(marker), "the plugin list and its marker must be persisted together")
+	g.Expect(err).To(MatchError(stopAfterPlugins))
+
+	// Give the pending marker a distinguishable timestamp so an unintended rewrite is visible.
+	const pendingAt = "2026-01-01T00:00:00Z"
+	config.Annotations[marker] = pendingAt
+	g.Expect(c.Update(ctx, config)).To(Succeed())
+	_, err = reconciler.Reconcile(ctx, request)
+	g.Expect(err).To(MatchError(stopAfterPlugins))
+	config = &corev1.ConfigMap{}
+	g.Expect(c.Get(ctx, configKey, config)).To(Succeed())
+	g.Expect(config.Annotations).To(HaveKeyWithValue(marker, pendingAt))
 }
