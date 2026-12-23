@@ -480,6 +480,11 @@ func (builder *StatefulSetBuilder) podTemplateSpec(previousPodAnnotations map[st
 		return corev1.PodTemplateSpec{}, err
 	}
 
+	managementPort, managementTLSPort, err := ManagementPorts(builder.Instance.Spec.Rabbitmq.AdditionalConfig)
+	if err != nil {
+		return corev1.PodTemplateSpec{}, err
+	}
+
 	volumes := []corev1.Volume{
 		{
 			Name: "plugins-conf",
@@ -771,7 +776,7 @@ func (builder *StatefulSetBuilder) podTemplateSpec(previousPodAnnotations map[st
 							Value: ".$(K8S_SERVICE_NAME).$(MY_POD_NAMESPACE)",
 						},
 					),
-					Ports:        builder.updateContainerPorts(),
+					Ports:        builder.updateContainerPorts(managementPort, managementTLSPort),
 					VolumeMounts: rabbitmqContainerVolumeMounts,
 					// Why using a tcp readiness probe instead of running `rabbitmq-diagnostics check_port_connectivity`?
 					// Using rabbitmq-diagnostics command as the probe could cause context deadline exceeded errors
@@ -826,7 +831,7 @@ func (builder *StatefulSetBuilder) podTemplateSpec(previousPodAnnotations map[st
 		builder.Instance.Spec.SecretBackend.Vault.DefaultUserUpdaterImage != nil &&
 		*builder.Instance.Spec.SecretBackend.Vault.DefaultUserUpdaterImage != "" {
 		podTemplateSpec.Spec.Containers = append(podTemplateSpec.Spec.Containers,
-			defaultUserCredentialUpdater(builder.Instance))
+			defaultUserCredentialUpdater(builder.Instance, managementPort, managementTLSPort))
 	}
 
 	podTemplateSpec.Spec.ServiceAccountName = builder.Instance.ChildResourceName(serviceAccountName)
@@ -901,13 +906,47 @@ func ManagementPathPrefix(additionalConfig string) (string, error) {
 	return "/" + prefix, nil
 }
 
-func defaultUserCredentialUpdater(instance *rabbitmqv1beta1.RabbitmqCluster) corev1.Container {
-	managementURI := "http://127.0.0.1:15672"
+const (
+	defaultManagementPort    int32 = 15672
+	defaultManagementTLSPort int32 = 15671
+)
+
+// ManagementPorts returns the management listener ports set by management.tcp.port and
+// management.ssl.port in additionalConfig, or the defaults 15672 and 15671 when they are not set.
+func ManagementPorts(additionalConfig string) (tcpPort, tlsPort int32, err error) {
+	iniFile, err := ini.Load([]byte(additionalConfig))
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to load spec.rabbitmq.additionalConfig: %w", err)
+	}
+	section := iniFile.Section("")
+
+	parse := func(key string, defaultPort int32) (int32, error) {
+		if !section.HasKey(key) {
+			return defaultPort, nil
+		}
+		port, err := strconv.ParseInt(section.Key(key).String(), 10, 32)
+		if err != nil || port < 1 || port > 65535 {
+			return 0, fmt.Errorf("invalid %s in spec.rabbitmq.additionalConfig: %q", key, section.Key(key).String())
+		}
+		return int32(port), nil
+	}
+
+	if tcpPort, err = parse("management.tcp.port", defaultManagementPort); err != nil {
+		return 0, 0, err
+	}
+	if tlsPort, err = parse("management.ssl.port", defaultManagementTLSPort); err != nil {
+		return 0, 0, err
+	}
+	return tcpPort, tlsPort, nil
+}
+
+func defaultUserCredentialUpdater(instance *rabbitmqv1beta1.RabbitmqCluster, managementPort, managementTLSPort int32) corev1.Container {
+	managementURI := fmt.Sprintf("http://127.0.0.1:%d", managementPort)
 	if instance.TLSEnabled() {
 		// RabbitMQ certificate SAN must include this host name.
 		// (Alternatively, we could have put 127.0.0.1 in the management URI and put 127.0.0.1 into certificate IP SAN.
 		// However, that approach seems to be less common.)
-		managementURI = "https://$(HOSTNAME_DOMAIN):15671"
+		managementURI = fmt.Sprintf("https://$(HOSTNAME_DOMAIN):%d", managementTLSPort)
 	}
 	container := corev1.Container{
 		Name: "default-user-credential-updater",
@@ -1173,9 +1212,9 @@ func generateVaultTLSCertificateTemplate(commonName, altNames string, vault *rab
 {{- end -}}`, vault.TLS.PKIIssuerPath, commonName, altNames, vault.TLS.IpSans)
 }
 
-func (builder *StatefulSetBuilder) updateContainerPorts() []corev1.ContainerPort {
+func (builder *StatefulSetBuilder) updateContainerPorts(managementPort, managementTLSPort int32) []corev1.ContainerPort {
 	if builder.Instance.DisableNonTLSListeners() {
-		return builder.updateContainerPortsOnlyTLSListeners()
+		return builder.updateContainerPortsOnlyTLSListeners(managementTLSPort)
 	}
 
 	ports := []corev1.ContainerPort{
@@ -1189,7 +1228,7 @@ func (builder *StatefulSetBuilder) updateContainerPorts() []corev1.ContainerPort
 		},
 		{
 			Name:          "management",
-			ContainerPort: 15672,
+			ContainerPort: managementPort,
 		},
 		{
 			Name:          "prometheus",
@@ -1242,7 +1281,7 @@ func (builder *StatefulSetBuilder) updateContainerPorts() []corev1.ContainerPort
 		},
 			corev1.ContainerPort{
 				Name:          "management-tls",
-				ContainerPort: 15671,
+				ContainerPort: managementTLSPort,
 			},
 			corev1.ContainerPort{
 				Name:          "prometheus-tls",
@@ -1297,7 +1336,7 @@ func (builder *StatefulSetBuilder) updateContainerPorts() []corev1.ContainerPort
 	return ports
 }
 
-func (builder *StatefulSetBuilder) updateContainerPortsOnlyTLSListeners() []corev1.ContainerPort {
+func (builder *StatefulSetBuilder) updateContainerPortsOnlyTLSListeners(managementTLSPort int32) []corev1.ContainerPort {
 	ports := []corev1.ContainerPort{
 		{
 			Name:          "epmd",
@@ -1309,7 +1348,7 @@ func (builder *StatefulSetBuilder) updateContainerPortsOnlyTLSListeners() []core
 		},
 		{
 			Name:          "management-tls",
-			ContainerPort: 15671,
+			ContainerPort: managementTLSPort,
 		},
 		{
 			Name:          "prometheus-tls",

@@ -16,6 +16,12 @@ import (
 	. "github.com/onsi/gomega"
 )
 
+// customManagementTCPPortConfig sets only the plain HTTP management listener port.
+const customManagementTCPPortConfig = "management.tcp.port = 15679"
+
+// customManagementPortsConfig sets both management listener ports to non-default values.
+const customManagementPortsConfig = "management.tcp.port = 15679\nmanagement.ssl.port = 15680"
+
 func TestResource(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Resource Suite")

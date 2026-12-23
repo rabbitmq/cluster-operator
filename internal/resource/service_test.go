@@ -336,6 +336,40 @@ var _ = Context("Services", func() {
 			})
 		})
 
+		Context("custom management ports", func() {
+			var svc *corev1.Service
+			BeforeEach(func() {
+				svc = &corev1.Service{
+					Name:      "foo-service",
+					Namespace: "foo-namespace",
+				}
+			})
+			findPort := func(name string) corev1.ServicePort {
+				for _, port := range svc.Spec.Ports {
+					if port.Name == name {
+						return port
+					}
+				}
+				return corev1.ServicePort{}
+			}
+
+			It("keeps the default service ports and targets the configured listener ports", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = customManagementPortsConfig
+				instance.Spec.TLS.SecretName = "tls-secret"
+				Expect(builder.Service().Update(svc)).To(Succeed())
+
+				Expect(findPort("management").Port).To(Equal(int32(15672)))
+				Expect(findPort("management").TargetPort).To(Equal(intstr.FromInt(15679)))
+				Expect(findPort("management-tls").Port).To(Equal(int32(15671)))
+				Expect(findPort("management-tls").TargetPort).To(Equal(intstr.FromInt(15680)))
+			})
+
+			It("errors when a management port is not a valid port number", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = "management.tcp.port = abc"
+				Expect(builder.Service().Update(svc)).To(MatchError(ContainSubstring("invalid management.tcp.port")))
+			})
+		})
+
 		Context("Annotations", func() {
 			When("CR instance does have service annotations specified", func() {
 				It("generates a service object with the annotations as specified", func() {
