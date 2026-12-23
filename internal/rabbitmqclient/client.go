@@ -122,7 +122,13 @@ func getClientInfoForPod(ctx context.Context, k8sClient client.Reader, rmq *rabb
 		return nil, err
 	}
 
-	var port int
+	// Pod requests go straight to the listener, so use the port configured in additionalConfig.
+	managementPort, managementTLSPort, err := resource.ManagementPorts(rmq.Spec.Rabbitmq.AdditionalConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	var port int32
 	var scheme string
 
 	headlessServiceName := rmq.ChildResourceName("nodes")
@@ -130,14 +136,14 @@ func getClientInfoForPod(ctx context.Context, k8sClient client.Reader, rmq *rabb
 
 	var transport *http.Transport
 	if rmq.Spec.TLS.DisableNonTLSListeners {
-		port = 15671
+		port = managementTLSPort
 		scheme = "https"
 		transport, err = managementHTTPSTransport(ctx, k8sClient, rmq, podFQDN)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		port = 15672
+		port = managementPort
 		scheme = "http"
 	}
 
