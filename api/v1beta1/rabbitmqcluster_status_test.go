@@ -83,6 +83,25 @@ var _ = Describe("RabbitmqClusterStatus", func() {
 		Expect(updatedCondition.LastTransitionTime.Before(&notExpectedTime)).To(BeFalse())
 	})
 
+	It("adds a condition that is not present yet", func() {
+		existing := status.RabbitmqClusterCondition{Type: "a-type", Status: corev1.ConditionTrue, Reason: "whynot"}
+		rmqStatus := RabbitmqClusterStatus{
+			Conditions: []status.RabbitmqClusterCondition{existing},
+		}
+
+		rmqStatus.SetCondition(status.NoWarnings,
+			corev1.ConditionFalse, "some-reason", "my-message")
+
+		Expect(rmqStatus.Conditions).To(HaveLen(2))
+		Expect(rmqStatus.Conditions[0]).To(Equal(existing))
+		added := rmqStatus.Conditions[1]
+		Expect(added.Type).To(Equal(status.NoWarnings))
+		Expect(added.Status).To(Equal(corev1.ConditionFalse))
+		Expect(added.Reason).To(Equal("some-reason"))
+		Expect(added.Message).To(Equal("my-message"))
+		Expect(added.LastTransitionTime.IsZero()).To(BeFalse())
+	})
+
 	Context("SetReplicas", func() {
 		It("sets replicas to 0 when the StatefulSet is nil", func() {
 			rmqStatus := RabbitmqClusterStatus{Replicas: 5}
