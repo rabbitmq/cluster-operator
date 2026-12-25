@@ -24,6 +24,14 @@ const (
 	stsCreateAnnotation     = "rabbitmq.com/createdAt"
 )
 
+// annotationTimeFormat is RFC3339 with fixed-width nanoseconds, so that a restart
+// stamped in the same second as a server-conf update still compares as later.
+const annotationTimeFormat = "2006-01-02T15:04:05.000000000Z07:00"
+
+func annotationTimestamp() string {
+	return time.Now().UTC().Format(annotationTimeFormat)
+}
+
 // Annotates an object depending on object type and operationResult.
 // These annotations are temporary markers used in later reconcile loops to perform some action (such as restarting the StatefulSet or executing RabbitMQ CLI commands)
 func (r *RabbitmqClusterReconciler) annotateIfNeeded(ctx context.Context, logger logr.Logger, builder resource.ResourceBuilder, operationResult controllerutil.OperationResult, rmq *rabbitmqv1beta1.RabbitmqCluster) error {
@@ -63,7 +71,7 @@ func (r *RabbitmqClusterReconciler) annotateIfNeeded(ctx context.Context, logger
 		return nil
 	}
 
-	if err := r.updateAnnotation(ctx, obj, rmq.Namespace, objName, annotationKey, time.Now().Format(time.RFC3339)); err != nil {
+	if err := r.updateAnnotation(ctx, obj, rmq.Namespace, objName, annotationKey, annotationTimestamp()); err != nil {
 		msg := "failed to annotate " + objName
 		logger.Error(err, msg)
 		r.Recorder.Event(rmq, corev1.EventTypeWarning, "FailedUpdate", msg)
@@ -96,10 +104,17 @@ func (r *RabbitmqClusterReconciler) restartStatefulSetIfNeeded(ctx context.Conte
 		return 10 * time.Second, client.IgnoreNotFound(err)
 	}
 
-	stsRestartedAt, ok := sts.Spec.Template.Annotations[stsRestartAnnotation]
-	if ok && stsRestartedAt > serverConfigUpdatedAt {
-		// sts was updated after the last server-conf configmap update; no need to restart sts
-		return 0, nil
+	if stsRestartedAt, ok := sts.Spec.Template.Annotations[stsRestartAnnotation]; ok {
+		restartedAt, restartErr := time.Parse(time.RFC3339, stsRestartedAt)
+		confUpdatedAt, confErr := time.Parse(time.RFC3339, serverConfigUpdatedAt)
+		upToDate := stsRestartedAt > serverConfigUpdatedAt
+		if restartErr == nil && confErr == nil {
+			upToDate = !restartedAt.Before(confUpdatedAt)
+		}
+		if upToDate {
+			// sts was restarted at or after the last server-conf configmap update; no need to restart sts
+			return 0, nil
+		}
 	}
 
 	if err := clientretry.RetryOnConflict(clientretry.DefaultRetry, func() error {
@@ -110,7 +125,7 @@ func (r *RabbitmqClusterReconciler) restartStatefulSetIfNeeded(ctx context.Conte
 		if sts.Spec.Template.Annotations == nil {
 			sts.Spec.Template.Annotations = make(map[string]string)
 		}
-		sts.Spec.Template.Annotations[stsRestartAnnotation] = time.Now().Format(time.RFC3339)
+		sts.Spec.Template.Annotations[stsRestartAnnotation] = annotationTimestamp()
 		return r.Update(ctx, sts)
 	}); err != nil {
 		msg := fmt.Sprintf("failed to restart StatefulSet %s; rabbitmq.conf configuration may be outdated", rmq.ChildResourceName("server"))
