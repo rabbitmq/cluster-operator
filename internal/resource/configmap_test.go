@@ -428,6 +428,19 @@ CONSOLE_LOG=new`
 				Expect(configMap.Data).To(HaveKeyWithValue("userDefinedConfiguration.conf", expectedConfiguration))
 			})
 
+			It("lets custom management ports in additionalConfig replace the TLS defaults", func() {
+				instance.Name = "rabbit-tls"
+				instance.Spec.TLS.SecretName = "tls-secret"
+				instance.Spec.Rabbitmq.AdditionalConfig = customManagementPortsConfig
+
+				Expect(configMapBuilder.Update(configMap)).To(Succeed())
+				userConf := configMap.Data["userDefinedConfiguration.conf"]
+				Expect(strings.Count(userConf, "management.tcp.port")).To(Equal(1))
+				Expect(strings.Count(userConf, "management.ssl.port")).To(Equal(1))
+				Expect(userConf).To(MatchRegexp(`management\.tcp\.port\s*=\s*15679`))
+				Expect(userConf).To(MatchRegexp(`management\.ssl\.port\s*=\s*15680`))
+			})
+
 			When("MQTT, STOMP, AMQP 1.0 and Stream plugins are enabled", func() {
 				It("adds TLS config for the additional plugins", func() {
 					additionalPlugins := []rabbitmqv1beta1.Plugin{"rabbitmq_mqtt", "rabbitmq_stomp", "rabbitmq_amqp_1_0", "rabbitmq_stream"}

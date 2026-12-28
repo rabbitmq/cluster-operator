@@ -65,7 +65,11 @@ func (builder *ServiceBuilder) Update(object client.Object) error {
 	service.Spec.IPFamilyPolicy = builder.Instance.Spec.Service.IPFamilyPolicy
 
 	existingPorts := service.Spec.Ports
-	service.Spec.Ports = builder.updatePorts(existingPorts)
+	updatedPorts, err := builder.updatePorts(existingPorts)
+	if err != nil {
+		return err
+	}
+	service.Spec.Ports = updatedPorts
 
 	if builder.Instance.Spec.Override.Service != nil {
 		if err := applySvcOverride(service, builder.Instance.Spec.Override.Service); err != nil {
@@ -146,8 +150,15 @@ func applySvcOverride(svc *corev1.Service, override *rabbitmqv1beta1.Service) er
 	return nil
 }
 
-func (builder *ServiceBuilder) generateServicePortsMap() map[string]corev1.ServicePort {
+func (builder *ServiceBuilder) generateServicePortsMap() (map[string]corev1.ServicePort, error) {
 	servicePortsMap := make(map[string]corev1.ServicePort, 7)
+
+	// The Service keeps exposing the default management ports and forwards them to the
+	// listener ports configured in additionalConfig.
+	managementPort, managementTLSPort, err := ManagementPorts(builder.Instance.Spec.Rabbitmq.AdditionalConfig)
+	if err != nil {
+		return nil, err
+	}
 
 	if !builder.Instance.DisableNonTLSListeners() {
 		servicePortsMap["amqp"] = corev1.ServicePort{
@@ -160,8 +171,8 @@ func (builder *ServiceBuilder) generateServicePortsMap() map[string]corev1.Servi
 
 		servicePortsMap["management"] = corev1.ServicePort{
 			Protocol:    corev1.ProtocolTCP,
-			Port:        15672,
-			TargetPort:  intstr.FromInt(15672),
+			Port:        defaultManagementPort,
+			TargetPort:  intstr.FromInt32(managementPort),
 			Name:        "management",
 			AppProtocol: new("http"),
 		}
@@ -233,8 +244,8 @@ func (builder *ServiceBuilder) generateServicePortsMap() map[string]corev1.Servi
 		}
 		servicePortsMap["management-tls"] = corev1.ServicePort{
 			Protocol:    corev1.ProtocolTCP,
-			Port:        15671,
-			TargetPort:  intstr.FromInt(15671),
+			Port:        defaultManagementTLSPort,
+			TargetPort:  intstr.FromInt32(managementTLSPort),
 			Name:        "management-tls",
 			AppProtocol: new("https"),
 		}
@@ -315,11 +326,14 @@ func (builder *ServiceBuilder) generateServicePortsMap() map[string]corev1.Servi
 		}
 	}
 
-	return servicePortsMap
+	return servicePortsMap, nil
 }
 
-func (builder *ServiceBuilder) updatePorts(servicePorts []corev1.ServicePort) []corev1.ServicePort {
-	servicePortsMap := builder.generateServicePortsMap()
+func (builder *ServiceBuilder) updatePorts(servicePorts []corev1.ServicePort) ([]corev1.ServicePort, error) {
+	servicePortsMap, err := builder.generateServicePortsMap()
+	if err != nil {
+		return nil, err
+	}
 	var updatedServicePorts []corev1.ServicePort
 
 	for _, servicePort := range servicePorts {
@@ -333,7 +347,7 @@ func (builder *ServiceBuilder) updatePorts(servicePorts []corev1.ServicePort) []
 		updatedServicePorts = append(updatedServicePorts, value)
 	}
 
-	return updatedServicePorts
+	return updatedServicePorts, nil
 }
 
 func (builder *ServiceBuilder) setAnnotations(service *corev1.Service) {

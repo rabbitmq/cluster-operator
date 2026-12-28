@@ -106,6 +106,35 @@ var _ = Describe("RabbitMQ Client", func() {
 				Expect(info.BaseURL).To(Equal("https://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15671/operator"))
 			})
 
+			It("uses management.tcp.port from additionalConfig for non-TLS", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.tcp.port = 15679"
+				info, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("http://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15679"))
+			})
+
+			It("combines management.tcp.port and management.path_prefix for non-TLS", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.tcp.port = 15679\nmanagement.path_prefix = /operator"
+				info, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("http://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15679/operator"))
+			})
+
+			It("uses management.ssl.port from additionalConfig for TLS", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.ssl.port = 15680\nmanagement.path_prefix = /operator"
+				rmq.Spec.TLS.SecretName = "tls-secret"
+				rmq.Spec.TLS.DisableNonTLSListeners = true
+				info, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("https://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15680/operator"))
+			})
+
+			It("returns an error when a management port is not a valid port number", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.tcp.port = abc"
+				_, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).To(MatchError(ContainSubstring("invalid management.tcp.port")))
+			})
+
 			It("returns an error when additionalConfig cannot be parsed", func() {
 				rmq.Spec.Rabbitmq.AdditionalConfig = "[broken"
 				_, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
@@ -221,6 +250,13 @@ var _ = Describe("RabbitMQ Client", func() {
 				info, err := getClientInfoForService(ctx, k8sClient, rmq)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(info.BaseURL).To(Equal("https://test-cluster.test-namespace.svc:15671/operator"))
+			})
+
+			It("keeps using the Service port when a custom management port is set", func() {
+				rmq.Spec.Rabbitmq.AdditionalConfig = "management.tcp.port = 15679"
+				info, err := getClientInfoForService(ctx, k8sClient, rmq)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("http://test-cluster.test-namespace.svc:15672"))
 			})
 
 			It("returns an error when additionalConfig cannot be parsed", func() {

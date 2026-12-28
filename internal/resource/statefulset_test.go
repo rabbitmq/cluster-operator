@@ -1064,6 +1064,98 @@ var _ = Describe("StatefulSet", func() {
 			})
 		})
 
+		Context("management ports in additionalConfig", func() {
+			findPort := func(ports []corev1.ContainerPort, name string) corev1.ContainerPort {
+				for _, port := range ports {
+					if port.Name == name {
+						return port
+					}
+				}
+				return corev1.ContainerPort{}
+			}
+
+			It("uses management.tcp.port for the management container port", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = customManagementTCPPortConfig
+				Expect(builder.StatefulSet().Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(findPort(container.Ports, "management").ContainerPort).To(Equal(int32(15679)))
+				Expect(container.StartupProbe.ProbeHandler.HTTPGet.Port).To(Equal(intstr.FromString("management")))
+			})
+
+			It("uses management.ssl.port for the management-tls container port when TLS is enabled", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = customManagementPortsConfig
+				instance.Spec.TLS.SecretName = "tls-secret"
+				Expect(builder.StatefulSet().Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(findPort(container.Ports, "management").ContainerPort).To(Equal(int32(15679)))
+				Expect(findPort(container.Ports, "management-tls").ContainerPort).To(Equal(int32(15680)))
+			})
+
+			It("uses management.ssl.port when only TLS listeners are enabled", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = "management.ssl.port = 15680"
+				instance.Spec.TLS.SecretName = "tls-secret"
+				instance.Spec.TLS.DisableNonTLSListeners = true
+				Expect(builder.StatefulSet().Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(findPort(container.Ports, "management-tls").ContainerPort).To(Equal(int32(15680)))
+				Expect(container.StartupProbe.ProbeHandler.HTTPGet.Port).To(Equal(intstr.FromString("management-tls")))
+			})
+
+			It("ignores management.tcp.port when only TLS listeners are enabled", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = customManagementTCPPortConfig
+				instance.Spec.TLS.SecretName = "tls-secret"
+				instance.Spec.TLS.DisableNonTLSListeners = true
+				Expect(builder.StatefulSet().Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(findPort(container.Ports, "management-tls").ContainerPort).To(Equal(int32(15671)))
+				Expect(findPort(container.Ports, "management")).To(Equal(corev1.ContainerPort{}))
+			})
+
+			DescribeTable("ManagementPorts parses additionalConfig",
+				func(additionalConfig string, expectedTCP, expectedTLS int32) {
+					tcpPort, tlsPort, err := resource.ManagementPorts(additionalConfig)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(tcpPort).To(Equal(expectedTCP))
+					Expect(tlsPort).To(Equal(expectedTLS))
+				},
+				Entry("empty config uses the defaults", "", int32(15672), int32(15671)),
+				Entry("tcp port only", customManagementTCPPortConfig, int32(15679), int32(15671)),
+				Entry("ssl port only", "management.ssl.port = 15680", int32(15672), int32(15680)),
+				Entry("both ports", customManagementPortsConfig, int32(15679), int32(15680)),
+				Entry("last duplicate wins", "management.tcp.port = 15678\nmanagement.tcp.port = 15679", int32(15679), int32(15671)),
+				Entry("commented out key is ignored", "# management.tcp.port = 15679", int32(15672), int32(15671)),
+			)
+
+			It("ManagementPorts errors on an empty port value", func() {
+				_, _, err := resource.ManagementPorts("management.tcp.port =")
+				Expect(err).To(MatchError(ContainSubstring("invalid management.tcp.port")))
+			})
+
+			It("keeps the default management ports when they are not set", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = "some_other_key = some_value"
+				instance.Spec.TLS.SecretName = "tls-secret"
+				Expect(builder.StatefulSet().Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(findPort(container.Ports, "management").ContainerPort).To(Equal(int32(15672)))
+				Expect(findPort(container.Ports, "management-tls").ContainerPort).To(Equal(int32(15671)))
+			})
+
+			DescribeTable("errors when a management port is not a valid port number",
+				func(additionalConfig string) {
+					instance.Spec.Rabbitmq.AdditionalConfig = additionalConfig
+					Expect(builder.StatefulSet().Update(statefulSet)).To(MatchError(ContainSubstring("invalid management.")))
+				},
+				Entry("not a number", "management.tcp.port = abc"),
+				Entry("zero", "management.tcp.port = 0"),
+				Entry("too large", "management.ssl.port = 70000"),
+			)
+		})
+
 		Context("inter-node TLS", func() {
 			It("does not add the CSI volume or mount when disabled", func() {
 				instance.Spec.TLS.InterNode = nil
@@ -1322,6 +1414,24 @@ default_pass = {{ .Data.data.password }}
 						BeforeEach(func() {
 							instance.Spec.SecretBackend.Vault.DefaultUserUpdaterImage = new("updater-img")
 						})
+						When("a custom management port is set", func() {
+							BeforeEach(func() {
+								instance.Spec.Rabbitmq.AdditionalConfig = customManagementTCPPortConfig
+							})
+							It("points the sidecar at that port", func() {
+								Expect(sidecar.Args).To(ContainElement("http://127.0.0.1:15679"))
+							})
+						})
+						When("TLS is enabled and a custom management.ssl.port is set", func() {
+							BeforeEach(func() {
+								instance.Spec.TLS.SecretName = "tls-secret"
+								instance.Spec.Rabbitmq.AdditionalConfig = customManagementPortsConfig
+							})
+							It("points the sidecar at the TLS port", func() {
+								Expect(sidecar.Args).To(ContainElement("https://$(HOSTNAME_DOMAIN):15680"))
+							})
+						})
+
 						It("configures default credential updater sidecar container", func() {
 							expectedContainer := corev1.Container{
 								Name: "default-user-credential-updater",
