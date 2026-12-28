@@ -140,6 +140,18 @@ var _ = Describe("RabbitmqCluster Webhook", func() {
 			Expect(err).NotTo(HaveOccurred())
 		})
 
+		It("allows disabling automountServiceAccountToken in the override", func() {
+			obj.Spec.Override.StatefulSet = &rabbitmqcomv1beta1.StatefulSet{
+				Spec: &rabbitmqcomv1beta1.StatefulSetSpec{
+					Template: &rabbitmqcomv1beta1.PodTemplateSpec{
+						Spec: &corev1.PodSpec{AutomountServiceAccountToken: new(false)},
+					},
+				},
+			}
+			_, err := validator.ValidateCreate(context.Background(), obj)
+			Expect(err).NotTo(HaveOccurred())
+		})
+
 		DescribeTableSubtree("rejecting forbidden fields",
 			func(podSpec *corev1.PodSpec, expectedFragment string) {
 				BeforeEach(func() {
