@@ -48,6 +48,10 @@ const (
 	ClusterDeletionTimeout = 5 * time.Second
 )
 
+func pausedLabels() map[string]string {
+	return map[string]string{"rabbitmq.com/pauseReconciliation": "true"}
+}
+
 var _ = Describe("RabbitmqClusterController", func() {
 
 	var (
@@ -1384,6 +1388,27 @@ var _ = Describe("RabbitmqClusterController", func() {
 		})
 	})
 
+	Context("Pause reconciliation on creation", func() {
+		It("sets the NoWarnings condition", func() {
+			cluster = &rabbitmqv1beta1.RabbitmqCluster{
+				Name:      "rabbitmq-paused-on-create",
+				Namespace: defaultNamespace,
+				Labels:    pausedLabels(),
+			}
+			Expect(client.Create(ctx, cluster)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				rmq := &rabbitmqv1beta1.RabbitmqCluster{}
+				g.Expect(client.Get(ctx,
+					types.NamespacedName{Name: cluster.Name, Namespace: cluster.Namespace}, rmq)).To(Succeed())
+				g.Expect(rmq.Status.Conditions).To(HaveLen(1))
+				g.Expect(rmq.Status.Conditions[0].Type).To(Equal(status.NoWarnings))
+				g.Expect(rmq.Status.Conditions[0].Status).To(Equal(corev1.ConditionFalse))
+				g.Expect(rmq.Status.Conditions[0].Reason).To(Equal("reconciliation paused"))
+			}, 5).Should(Succeed())
+		})
+	})
+
 	Context("Pause reconciliation", func() {
 		BeforeEach(func() {
 			cluster = &rabbitmqv1beta1.RabbitmqCluster{
@@ -1397,7 +1422,7 @@ var _ = Describe("RabbitmqClusterController", func() {
 		It("works", func() {
 			By("skipping reconciling if label is set to true", func() {
 				Expect(updateWithRetry(cluster, func(r *rabbitmqv1beta1.RabbitmqCluster) {
-					r.Labels = map[string]string{"rabbitmq.com/pauseReconciliation": "true"}
+					r.Labels = pausedLabels()
 					r.Spec.Service.Type = "LoadBalancer"
 					r.Spec.Rabbitmq.AdditionalConfig = "test=test"
 				})).To(Succeed())
@@ -1501,7 +1526,7 @@ var _ = Describe("RabbitmqClusterController", func() {
 			By("not consuming the annotation while reconciliation is paused", func() {
 				timestamp := time.Now().UTC().Format(time.RFC3339)
 				Expect(updateWithRetry(cluster, func(r *rabbitmqv1beta1.RabbitmqCluster) {
-					r.Labels = map[string]string{"rabbitmq.com/pauseReconciliation": "true"}
+					r.Labels = pausedLabels()
 					r.Annotations = map[string]string{"rabbitmq.com/triggerReconciliation": timestamp}
 				})).To(Succeed())
 

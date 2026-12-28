@@ -108,15 +108,22 @@ func (clusterStatus *RabbitmqClusterStatus) SetConditions(resources []runtime.Ob
 	}
 }
 
+// SetCondition updates the condition of the given type, or adds it when it is
+// not present yet, for example because the cluster was never reconciled.
 func (clusterStatus *RabbitmqClusterStatus) SetCondition(condType status.RabbitmqClusterConditionType,
 	condStatus corev1.ConditionStatus, reason string, messages ...string) {
 	for i := range clusterStatus.Conditions {
 		if clusterStatus.Conditions[i].Type == condType {
 			clusterStatus.Conditions[i].UpdateState(condStatus)
 			clusterStatus.Conditions[i].UpdateReason(reason, messages...)
-			break
+			return
 		}
 	}
+
+	condition := status.RabbitmqClusterCondition{Type: condType}
+	condition.UpdateState(condStatus)
+	condition.UpdateReason(reason, messages...)
+	clusterStatus.Conditions = append(clusterStatus.Conditions, condition)
 }
 
 // SetReplicas sets the observed replicas from the StatefulSet status. It is
