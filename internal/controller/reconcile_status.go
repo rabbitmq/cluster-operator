@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
@@ -203,6 +204,8 @@ func (r *RabbitmqClusterReconciler) checkQuorumStatus(ctx context.Context, rmq *
 
 	// Format the status string
 	if len(criticalPods) > 0 {
+		// Results arrive in random order. Sort them, so that the status only changes when the set of pods does.
+		slices.Sort(criticalPods)
 		status := fmt.Sprintf("quorum-critical: %s", strings.Join(criticalPods, ", "))
 		if unavailableCount > 0 {
 			status = fmt.Sprintf("%s (%d unavailable)", status, unavailableCount)
