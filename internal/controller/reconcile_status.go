@@ -74,7 +74,7 @@ func (r *RabbitmqClusterReconciler) reconcileStatus(ctx context.Context, rmq *ra
 	return nil
 }
 
-// getPodEndpoints retrieves all pod endpoints from the EndpointSlice
+// getPodEndpoints retrieves all pod endpoints from the EndpointSlices of the cluster Service
 func (r *RabbitmqClusterReconciler) getPodEndpoints(ctx context.Context, rmq *rabbitmqv1beta1.RabbitmqCluster) ([]discoveryv1.Endpoint, error) {
 	endpointSliceList := &discoveryv1.EndpointSliceList{}
 
@@ -97,9 +97,13 @@ func (r *RabbitmqClusterReconciler) getPodEndpoints(ctx context.Context, rmq *ra
 		return nil, fmt.Errorf("no endpoint slices found for cluster %s", rmq.Name)
 	}
 
-	// Return endpoints from the first EndpointSlice
-	// In most cases there's only one EndpointSlice per service
-	return endpointSliceList.Items[0].Endpoints, nil
+	// A Service can have more than one EndpointSlice (by default, one per 100 endpoints),
+	// so collect the endpoints from all of them
+	var endpoints []discoveryv1.Endpoint
+	for _, endpointSlice := range endpointSliceList.Items {
+		endpoints = append(endpoints, endpointSlice.Endpoints...)
+	}
+	return endpoints, nil
 }
 
 // checkNodeQuorumStatus checks quorum status for a specific node/pod
@@ -163,6 +167,7 @@ func (r *RabbitmqClusterReconciler) checkQuorumStatus(ctx context.Context, rmq *
 	// Check all nodes concurrently
 	var wg sync.WaitGroup
 	resultsChan := make(chan nodeQuorumCheck, len(endpoints))
+	checkedPods := make(map[string]bool, len(endpoints))
 
 	for _, endpoint := range endpoints {
 		// Get pod name from hostname or targetRef
@@ -172,6 +177,12 @@ func (r *RabbitmqClusterReconciler) checkQuorumStatus(ctx context.Context, rmq *
 		} else if endpoint.TargetRef != nil && endpoint.TargetRef.Name != "" {
 			podName = endpoint.TargetRef.Name
 		}
+
+		// A pod can be listed in more than one EndpointSlice while the slices are being updated
+		if checkedPods[podName] {
+			continue
+		}
+		checkedPods[podName] = true
 
 		wg.Add(1)
 		go func(name string) {
