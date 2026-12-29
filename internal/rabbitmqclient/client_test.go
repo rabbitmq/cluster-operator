@@ -106,6 +106,13 @@ var _ = Describe("RabbitMQ Client", func() {
 				Expect(info.BaseURL).To(Equal("https://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15671/operator"))
 			})
 
+			It("includes path_prefix from advancedConfig in the base URL", func() {
+				rmq.Spec.Rabbitmq.AdvancedConfig = `[{rabbitmq_management, [{path_prefix, "/advanced"}]}].`
+				info, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("http://test-cluster-server-0.test-cluster-nodes.test-namespace.svc:15672/advanced"))
+			})
+
 			It("returns an error when additionalConfig cannot be parsed", func() {
 				rmq.Spec.Rabbitmq.AdditionalConfig = "[broken"
 				_, err := getClientInfoForPod(ctx, k8sClient, rmq, "test-cluster-server-0")
@@ -221,6 +228,13 @@ var _ = Describe("RabbitMQ Client", func() {
 				info, err := getClientInfoForService(ctx, k8sClient, rmq)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(info.BaseURL).To(Equal("https://test-cluster.test-namespace.svc:15671/operator"))
+			})
+
+			It("includes path_prefix from advancedConfig in the base URL", func() {
+				rmq.Spec.Rabbitmq.AdvancedConfig = `[{rabbitmq_management, [{path_prefix, "/advanced"}]}].`
+				info, err := getClientInfoForService(ctx, k8sClient, rmq)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(info.BaseURL).To(Equal("http://test-cluster.test-namespace.svc:15672/advanced"))
 			})
 
 			It("returns an error when additionalConfig cannot be parsed", func() {

@@ -1064,6 +1064,36 @@ var _ = Describe("StatefulSet", func() {
 			})
 		})
 
+		Context("path_prefix in advancedConfig", func() {
+			It("prepends the advancedConfig path prefix to the startup probe HTTP path", func() {
+				instance.Spec.Rabbitmq.AdvancedConfig = `[{rabbitmq_management, [{path_prefix, "/advanced"}]}].`
+				stsBuilder := builder.StatefulSet()
+				Expect(stsBuilder.Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(container.StartupProbe.ProbeHandler.HTTPGet.Path).To(Equal("/advanced/api/health/checks/reached-target-cluster-size"))
+			})
+
+			It("prefers the advancedConfig path prefix over additionalConfig", func() {
+				instance.Spec.Rabbitmq.AdditionalConfig = "management.path_prefix = /additional"
+				instance.Spec.Rabbitmq.AdvancedConfig = `[{rabbitmq_management, [{path_prefix, <<"/advanced">>}]}].`
+				stsBuilder := builder.StatefulSet()
+				Expect(stsBuilder.Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(container.StartupProbe.ProbeHandler.HTTPGet.Path).To(Equal("/advanced/api/health/checks/reached-target-cluster-size"))
+			})
+
+			It("does not alter the startup probe path when advancedConfig does not set path_prefix", func() {
+				instance.Spec.Rabbitmq.AdvancedConfig = `[{rabbit, [{consumer_timeout, 1800000}]}].`
+				stsBuilder := builder.StatefulSet()
+				Expect(stsBuilder.Update(statefulSet)).To(Succeed())
+
+				container := extractContainer(statefulSet.Spec.Template.Spec.Containers, "rabbitmq")
+				Expect(container.StartupProbe.ProbeHandler.HTTPGet.Path).To(Equal("/api/health/checks/reached-target-cluster-size"))
+			})
+		})
+
 		Context("inter-node TLS", func() {
 			It("does not add the CSI volume or mount when disabled", func() {
 				instance.Spec.TLS.InterNode = nil
