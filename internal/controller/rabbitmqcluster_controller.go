@@ -305,8 +305,12 @@ func (r *RabbitmqClusterReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if requeueAfter, err := r.reconcileRabbitmqVersionAnnotation(ctx, rabbitmqCluster); err != nil || requeueAfter > 0 {
 		if err != nil {
 			r.setReconcileSuccess(ctx, rabbitmqCluster, corev1.ConditionFalse, "FailedVersionAnnotation", err.Error())
+			return ctrl.Result{}, err
 		}
-		return ctrl.Result{RequeueAfter: requeueAfter}, err
+		// All resources are reconciled and only the post-deploy steps are waiting for the Pods.
+		// Report success now, so that an error from a previous generation does not linger during the rollout.
+		r.setReconcileSuccess(ctx, rabbitmqCluster, corev1.ConditionTrue, "Success", "Finish reconciling")
+		return ctrl.Result{RequeueAfter: requeueAfter}, nil
 	}
 
 	// By this point the StatefulSet may have finished deploying. Run any
@@ -314,8 +318,10 @@ func (r *RabbitmqClusterReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if requeueAfter, err := r.runRabbitmqCLICommandsIfAnnotated(ctx, rabbitmqCluster); err != nil || requeueAfter > 0 {
 		if err != nil {
 			r.setReconcileSuccess(ctx, rabbitmqCluster, corev1.ConditionFalse, "FailedCLICommand", err.Error())
+			return ctrl.Result{}, err
 		}
-		return ctrl.Result{RequeueAfter: requeueAfter}, err
+		r.setReconcileSuccess(ctx, rabbitmqCluster, corev1.ConditionTrue, "Success", "Finish reconciling")
+		return ctrl.Result{RequeueAfter: requeueAfter}, nil
 	}
 
 	// Set ReconcileSuccess to true and update observedGeneration after all reconciliation steps have finished with no error
