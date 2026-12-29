@@ -71,7 +71,7 @@ func (builder *RabbitmqResourceBuilder) StatefulSet() *StatefulSetBuilder {
 }
 
 func (builder *StatefulSetBuilder) Build() (client.Object, error) {
-	// PVC, ServiceName & Selector: can't be updated without deleting the statefulset
+	// PVC, ServiceName, Selector & PodManagementPolicy: can't be updated without deleting the statefulset
 	pvc, err := persistentVolumeClaim(builder.Instance, builder.Scheme)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (builder *StatefulSetBuilder) Build() (client.Object, error) {
 	}
 
 	// StatefulSet Override
-	// override is applied to PVC, ServiceName & Selector
+	// override is applied to PVC, ServiceName, Selector & PodManagementPolicy
 	// other fields are handled in Update()
 	overrideSts := builder.Instance.Spec.Override.StatefulSet
 	if overrideSts != nil && overrideSts.Spec != nil {
@@ -105,6 +105,10 @@ func (builder *StatefulSetBuilder) Build() (client.Object, error) {
 
 		if overrideSts.Spec.ServiceName != "" {
 			sts.Spec.ServiceName = overrideSts.Spec.ServiceName
+		}
+
+		if overrideSts.Spec.PodManagementPolicy != "" {
+			sts.Spec.PodManagementPolicy = overrideSts.Spec.PodManagementPolicy
 		}
 
 		// The selector must match the pod template's labels or the API server rejects the
@@ -196,10 +200,6 @@ func applyStsOverride(instance *rabbitmqv1beta1.RabbitmqCluster, scheme *runtime
 	if stsOverride.Spec.UpdateStrategy != nil {
 		sts.Spec.UpdateStrategy = *stsOverride.Spec.UpdateStrategy
 	}
-	if stsOverride.Spec.PodManagementPolicy != "" {
-		sts.Spec.PodManagementPolicy = stsOverride.Spec.PodManagementPolicy
-	}
-
 	if stsOverride.Spec.MinReadySeconds != 0 {
 		sts.Spec.MinReadySeconds = stsOverride.Spec.MinReadySeconds
 	}

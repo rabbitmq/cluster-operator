@@ -254,6 +254,18 @@ var _ = Describe("StatefulSet", func() {
 				Expect(err.Error()).To(ContainSubstring("must not be empty"))
 			})
 
+			It("overrides statefulSet.spec.podManagementPolicy", func() {
+				builder.Instance.Spec.Override.StatefulSet = &rabbitmqv1beta1.StatefulSet{
+					Spec: &rabbitmqv1beta1.StatefulSetSpec{
+						PodManagementPolicy: appsv1.OrderedReadyPodManagement,
+					},
+				}
+
+				obj, err := stsBuilder.Build()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(obj.(*appsv1.StatefulSet).Spec.PodManagementPolicy).To(Equal(appsv1.OrderedReadyPodManagement))
+			})
+
 			It("overrides statefulSet.spec.serviceName", func() {
 				builder.Instance.Spec.Override.StatefulSet = &rabbitmqv1beta1.StatefulSet{
 					Spec: &rabbitmqv1beta1.StatefulSetSpec{
@@ -2125,16 +2137,17 @@ default_pass = {{ .Data.data.password }}
 				Expect(statefulSet.Spec.MinReadySeconds).To(Equal(int32(10)))
 			})
 
-			It("overrides statefulSet.spec.podManagementPolicy", func() {
+			It("does not change the immutable statefulSet.spec.podManagementPolicy of an existing statefulSet", func() {
+				statefulSet.Spec.PodManagementPolicy = appsv1.ParallelPodManagement
 				instance.Spec.Override.StatefulSet = &rabbitmqv1beta1.StatefulSet{
 					Spec: &rabbitmqv1beta1.StatefulSetSpec{
-						PodManagementPolicy: "my-policy",
+						PodManagementPolicy: appsv1.OrderedReadyPodManagement,
 					},
 				}
 
 				stsBuilder := builder.StatefulSet()
 				Expect(stsBuilder.Update(statefulSet)).To(Succeed())
-				Expect(string(statefulSet.Spec.PodManagementPolicy)).To(Equal("my-policy"))
+				Expect(statefulSet.Spec.PodManagementPolicy).To(Equal(appsv1.ParallelPodManagement))
 			})
 
 			It("overrides statefulSet.spec.UpdateStrategy", func() {
