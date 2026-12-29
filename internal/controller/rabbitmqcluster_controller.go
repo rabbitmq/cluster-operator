@@ -268,7 +268,24 @@ func (r *RabbitmqClusterReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		err = clientretry.RetryOnConflict(clientretry.DefaultRetry, func() error {
 			var apiError error
 			operationResult, apiError = controllerutil.CreateOrUpdate(ctx, r.Client, obj, func() error {
-				return builder.Update(obj)
+				if _, ok := builder.(*resource.RabbitmqPluginsConfigMapBuilder); !ok {
+					return builder.Update(obj)
+				}
+
+				configMap := obj.(*corev1.ConfigMap)
+				previousPlugins := configMap.Data["enabled_plugins"]
+				if err := builder.Update(configMap); err != nil {
+					return err
+				}
+
+				// Persist the marker with the plugin list so it cannot be lost between writes.
+				if configMap.ResourceVersion != "" && configMap.Data["enabled_plugins"] != previousPlugins {
+					if configMap.Annotations == nil {
+						configMap.Annotations = make(map[string]string)
+					}
+					configMap.Annotations[pluginsUpdateAnnotation] = time.Now().Format(time.RFC3339)
+				}
+				return nil
 			})
 			return apiError
 		})
