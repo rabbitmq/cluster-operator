@@ -21,6 +21,9 @@ func (r *RabbitmqClusterReconciler) runRabbitmqCLICommandsIfAnnotated(ctx contex
 	if err != nil {
 		return 0, err
 	}
+	if sts.Spec.Replicas != nil && *sts.Spec.Replicas == 0 {
+		return 0, nil
+	}
 	if !allReplicasReadyAndUpdated(sts) {
 		logger.V(1).Info("not all replicas ready yet; requeuing request to run RabbitMQ CLI commands")
 		return 15 * time.Second, nil
