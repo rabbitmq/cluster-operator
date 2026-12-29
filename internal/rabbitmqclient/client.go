@@ -141,7 +141,7 @@ func getClientInfoForPod(ctx context.Context, k8sClient client.Reader, rmq *rabb
 		scheme = "http"
 	}
 
-	pathPrefix, err := resource.ManagementPathPrefix(rmq.Spec.Rabbitmq.AdditionalConfig)
+	pathPrefix, err := resource.ManagementPathPrefix(rmq.Spec.Rabbitmq)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func getClientInfoForService(ctx context.Context, k8sClient client.Reader, rmq *
 		scheme = "http"
 	}
 
-	pathPrefix, err := resource.ManagementPathPrefix(rmq.Spec.Rabbitmq.AdditionalConfig)
+	pathPrefix, err := resource.ManagementPathPrefix(rmq.Spec.Rabbitmq)
 	if err != nil {
 		return nil, err
 	}

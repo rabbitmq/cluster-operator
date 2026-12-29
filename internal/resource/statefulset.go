@@ -25,7 +25,6 @@ import (
 
 	rabbitmqv1beta1 "github.com/rabbitmq/cluster-operator/v2/api/v1beta1"
 	"github.com/rabbitmq/cluster-operator/v2/internal/metadata"
-	"gopkg.in/ini.v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8sresource "k8s.io/apimachinery/pkg/api/resource"
@@ -863,7 +862,7 @@ func (builder *StatefulSetBuilder) startupProbe() (*corev1.Probe, error) {
 		scheme = corev1.URISchemeHTTPS
 	}
 
-	pathPrefix, err := ManagementPathPrefix(builder.Instance.Spec.Rabbitmq.AdditionalConfig)
+	pathPrefix, err := ManagementPathPrefix(builder.Instance.Spec.Rabbitmq)
 	if err != nil {
 		return nil, err
 	}
@@ -879,26 +878,6 @@ func (builder *StatefulSetBuilder) startupProbe() (*corev1.Probe, error) {
 		PeriodSeconds:       10,
 		FailureThreshold:    30,
 	}, nil
-}
-
-// ManagementPathPrefix returns management.path_prefix from additionalConfig with a leading slash
-// and no trailing slash, or an empty string if it is not set.
-func ManagementPathPrefix(additionalConfig string) (string, error) {
-	iniFile, err := ini.Load([]byte(additionalConfig))
-	if err != nil {
-		return "", fmt.Errorf("failed to load spec.rabbitmq.additionalConfig: %w", err)
-	}
-
-	section := iniFile.Section("")
-	if !section.HasKey("management.path_prefix") {
-		return "", nil
-	}
-
-	prefix := strings.Trim(section.Key("management.path_prefix").String(), "/")
-	if prefix == "" {
-		return "", nil
-	}
-	return "/" + prefix, nil
 }
 
 func defaultUserCredentialUpdater(instance *rabbitmqv1beta1.RabbitmqCluster) corev1.Container {
