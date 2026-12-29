@@ -52,7 +52,11 @@ func (r *RabbitmqClusterReconciler) annotateIfNeeded(ctx context.Context, logger
 		annotationKey = serverConfAnnotation
 
 	case *resource.StatefulSetBuilder:
-		if operationResult != controllerutil.OperationResultCreated {
+		// A PVC expansion can recreate the StatefulSet of an existing cluster.
+		// ObservedGeneration is only set after a successful reconciliation,
+		// including initial feature-flag enablement. An already reconciled
+		// cluster must not be treated as newly created again.
+		if operationResult != controllerutil.OperationResultCreated || rmq.Status.ObservedGeneration != 0 {
 			return nil
 		}
 		obj = &appsv1.StatefulSet{}
