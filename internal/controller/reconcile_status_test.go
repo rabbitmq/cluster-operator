@@ -81,6 +81,36 @@ var _ = Describe("Reconcile status", func() {
 		Expect(binding.Name).To(Equal(rmq.ChildResourceName(resource.DefaultUserSecretName)))
 	})
 
+	When("an external secret is configured", func() {
+		It("references the external secret in the default user status and binding", func() {
+			cluster = &rabbitmqv1beta1.RabbitmqCluster{
+				Name:      "rabbitmq-external-secret-status",
+				Namespace: defaultNamespace,
+				Spec: rabbitmqv1beta1.RabbitmqClusterSpec{
+					SecretBackend: rabbitmqv1beta1.SecretBackend{
+						ExternalSecret: corev1.LocalObjectReference{Name: "my-external-secret"},
+					},
+				},
+			}
+			Expect(client.Create(ctx, cluster)).To(Succeed())
+			waitForClusterCreation(ctx, cluster, client)
+
+			rmq := &rabbitmqv1beta1.RabbitmqCluster{}
+			Eventually(func() *rabbitmqv1beta1.RabbitmqClusterDefaultUser {
+				Expect(client.Get(ctx, types.NamespacedName{Name: cluster.Name, Namespace: cluster.Namespace}, rmq)).To(Succeed())
+				return rmq.Status.DefaultUser
+			}, 5).ShouldNot(BeNil())
+
+			Expect(rmq.Status.DefaultUser.SecretReference).NotTo(BeNil())
+			Expect(rmq.Status.DefaultUser.SecretReference.Name).To(Equal("my-external-secret"))
+			Expect(rmq.Status.DefaultUser.SecretReference.Namespace).To(Equal(rmq.Namespace))
+			Expect(rmq.Status.DefaultUser.SecretReference.Keys).To(HaveKeyWithValue("username", "username"))
+			Expect(rmq.Status.DefaultUser.SecretReference.Keys).To(HaveKeyWithValue("password", "password"))
+			Expect(rmq.Status.Binding).NotTo(BeNil())
+			Expect(rmq.Status.Binding.Name).To(Equal("my-external-secret"))
+		})
+	})
+
 	When("secret backend vault is enabled", func() {
 		It("sets service reference status correctly", func() {
 			cluster = &rabbitmqv1beta1.RabbitmqCluster{
