@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -287,6 +288,24 @@ var _ = Describe("RabbitmqCluster Webhook", func() {
 				_, err := validator.ValidateUpdate(context.Background(), obj, obj)
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("selector does not match"))
+			})
+
+			It("rejects changing the podManagementPolicy override on update", func() {
+				oldObj := obj.DeepCopy()
+				obj.Spec.Override.StatefulSet = &rabbitmqcomv1beta1.StatefulSet{
+					Spec: &rabbitmqcomv1beta1.StatefulSetSpec{PodManagementPolicy: appsv1.OrderedReadyPodManagement},
+				}
+				_, err := validator.ValidateUpdate(context.Background(), oldObj, obj)
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("podManagementPolicy is immutable"))
+			})
+
+			It("allows an unchanged podManagementPolicy override on update", func() {
+				obj.Spec.Override.StatefulSet = &rabbitmqcomv1beta1.StatefulSet{
+					Spec: &rabbitmqcomv1beta1.StatefulSetSpec{PodManagementPolicy: appsv1.OrderedReadyPodManagement},
+				}
+				_, err := validator.ValidateUpdate(context.Background(), obj.DeepCopy(), obj)
+				Expect(err).NotTo(HaveOccurred())
 			})
 
 			It("rejects a pod template label override that breaks the default selector match, even with no explicit selector override", func() {

@@ -20,6 +20,7 @@ import (
 	"context"
 	"strings"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -71,8 +72,11 @@ func (v *RabbitmqClusterCustomValidator) ValidateCreate(_ context.Context, obj *
 }
 
 // ValidateUpdate implements admission.Validator.
-func (v *RabbitmqClusterCustomValidator) ValidateUpdate(_ context.Context, _, newObj *rabbitmqcomv1beta1.RabbitmqCluster) (admission.Warnings, error) {
+func (v *RabbitmqClusterCustomValidator) ValidateUpdate(_ context.Context, oldObj, newObj *rabbitmqcomv1beta1.RabbitmqCluster) (admission.Warnings, error) {
 	if err := validatePodSpecOverride(newObj); err != nil {
+		return nil, err
+	}
+	if err := validatePodManagementPolicyOverrideUnchanged(oldObj, newObj); err != nil {
 		return nil, err
 	}
 	return nil, validateStatefulSetSelectorOverride(newObj)
@@ -162,6 +166,28 @@ func validatePodSpecOverride(cluster *rabbitmqcomv1beta1.RabbitmqCluster) error 
 		)
 	}
 	return nil
+}
+
+// validatePodManagementPolicyOverrideUnchanged rejects setting or changing
+// spec.override.statefulSet.spec.podManagementPolicy after creation. The field is immutable on a
+// StatefulSet, so the operator only applies it when it creates the StatefulSet.
+func validatePodManagementPolicyOverrideUnchanged(oldCluster, newCluster *rabbitmqcomv1beta1.RabbitmqCluster) error {
+	policyOf := func(c *rabbitmqcomv1beta1.RabbitmqCluster) appsv1.PodManagementPolicyType {
+		if o := c.Spec.Override.StatefulSet; o != nil && o.Spec != nil {
+			return o.Spec.PodManagementPolicy
+		}
+		return ""
+	}
+	newPolicy := policyOf(newCluster)
+	if newPolicy == "" || newPolicy == policyOf(oldCluster) {
+		return nil
+	}
+	fieldPath := field.NewPath("spec", "override", "statefulSet", "spec", "podManagementPolicy")
+	return apierrors.NewInvalid(
+		schema.GroupKind{Group: "rabbitmq.com", Kind: "RabbitmqCluster"},
+		newCluster.Name,
+		field.ErrorList{field.Forbidden(fieldPath, "podManagementPolicy is immutable and can only be set when the cluster is created")},
+	)
 }
 
 // validateStatefulSetSelectorOverride rejects a spec.override.statefulSet.spec.selector (or,
