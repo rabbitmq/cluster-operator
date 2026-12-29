@@ -52,6 +52,35 @@ var _ = Describe("Reconcile CLI", func() {
 				Expect(fakeExecutor.ExecutedCommands()).To(ContainElement(command{"bash", "-c",
 					"rabbitmqctl enable_feature_flag all"}))
 			})
+
+			By("not enabling feature flags again when the StatefulSet is recreated", func() {
+				Eventually(func() int64 {
+					Expect(client.Get(ctx, types.NamespacedName{Namespace: cluster.Namespace, Name: cluster.Name}, cluster)).To(Succeed())
+					return cluster.Status.ObservedGeneration
+				}, 10).ShouldNot(BeZero())
+				fakeExecutor.ResetExecutedCommands()
+
+				oldUID := sts.UID
+				Expect(client.Delete(ctx, sts)).To(Succeed())
+				Eventually(func() types.UID {
+					recreated := &appsv1.StatefulSet{}
+					if err := client.Get(ctx, types.NamespacedName{Namespace: cluster.Namespace, Name: cluster.ChildResourceName("server")}, recreated); err != nil {
+						return oldUID
+					}
+					sts = recreated
+					return recreated.UID
+				}, 10).ShouldNot(Equal(oldUID))
+
+				sts.Status.Replicas = 1
+				sts.Status.ReadyReplicas = 1
+				Expect(client.Status().Update(ctx, sts)).To(Succeed())
+				Consistently(func() map[string]string {
+					Expect(client.Get(ctx, types.NamespacedName{Namespace: cluster.Namespace, Name: cluster.ChildResourceName("server")}, sts)).To(Succeed())
+					return sts.ObjectMeta.Annotations
+				}, 3).ShouldNot(HaveKey("rabbitmq.com/createdAt"))
+				Expect(fakeExecutor.ExecutedCommands()).NotTo(ContainElement(command{"bash", "-c",
+					"rabbitmqctl enable_feature_flag all"}))
+			})
 		})
 	})
 

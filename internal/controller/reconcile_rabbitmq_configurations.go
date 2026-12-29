@@ -55,6 +55,11 @@ func (r *RabbitmqClusterReconciler) annotateIfNeeded(ctx context.Context, logger
 		if operationResult != controllerutil.OperationResultCreated {
 			return nil
 		}
+		// The StatefulSet of a cluster that has been reconciled before was recreated (for example
+		// to expand its PVCs). Such a cluster is not new, so it must not be marked as newly created.
+		if rmq.Status.ObservedGeneration != 0 {
+			return nil
+		}
 		obj = &appsv1.StatefulSet{}
 		objName = rmq.ChildResourceName("server")
 		annotationKey = stsCreateAnnotation
