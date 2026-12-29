@@ -74,5 +74,30 @@ var _ = Describe("Persistence", func() {
 				"with reason: FailedReconcilePVC " +
 				"and message: shrinking persistent volumes is not supported"))
 		})
+
+		By("setting ReconcileSuccess to 'true' once the spec is fixed, without waiting for the Pods to be ready", func() {
+			Expect(updateWithRetry(cluster, func(r *rabbitmqv1beta1.RabbitmqCluster) {
+				storage := k8sresource.MustParse("10Gi")
+				cluster.Spec.Persistence.Storage = &storage
+			})).To(Succeed())
+
+			Eventually(func() string {
+				rabbit := &rabbitmqv1beta1.RabbitmqCluster{}
+				Expect(client.Get(ctx, runtimeClient.ObjectKey{
+					Name:      cluster.Name,
+					Namespace: defaultNamespace,
+				}, rabbit)).To(Succeed())
+
+				for i := range rabbit.Status.Conditions {
+					if rabbit.Status.Conditions[i].Type == status.ReconcileSuccess {
+						return fmt.Sprintf(
+							"ReconcileSuccess status: %s, observed latest generation: %t",
+							rabbit.Status.Conditions[i].Status,
+							rabbit.Status.ObservedGeneration == rabbit.Generation)
+					}
+				}
+				return "ReconcileSuccess status: condition not present"
+			}, 10).Should(Equal("ReconcileSuccess status: True, observed latest generation: true"))
+		})
 	})
 })
