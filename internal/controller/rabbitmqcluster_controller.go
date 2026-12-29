@@ -376,7 +376,9 @@ func (r *RabbitmqClusterReconciler) updateStatusConditions(ctx context.Context, 
 
 	oldConditions := make([]status.RabbitmqClusterCondition, len(rmq.Status.Conditions))
 	copy(oldConditions, rmq.Status.Conditions)
-	patch := client.MergeFrom(rmq.DeepCopy())
+	// The conditions are patched as a whole list. Use an optimistic lock so that a stale copy of the
+	// resource cannot overwrite a condition, such as ReconcileSuccess, that was updated in the meantime.
+	patch := client.MergeFromWithOptions(rmq.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	oldReplicas := rmq.Status.Replicas
 	rmq.Status.SetConditions(childResources)
 
@@ -389,7 +391,7 @@ func (r *RabbitmqClusterReconciler) updateStatusConditions(ctx context.Context, 
 
 	if !reflect.DeepEqual(rmq.Status.Conditions, oldConditions) || rmq.Status.Replicas != oldReplicas {
 		if err = r.Status().Patch(ctx, rmq, patch); err != nil {
-			// FIXME: must fetch again to avoid the conflict
+			// the resource was modified since it was read; requeue to compute the conditions on the latest version
 			if k8serrors.IsConflict(err) {
 				logger.Info("failed to patch status because of conflict; requeueing...",
 					"namespace", rmq.Namespace,

@@ -16,7 +16,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	rabbitmqv1beta1 "github.com/rabbitmq/cluster-operator/v2/api/v1beta1"
+	"github.com/rabbitmq/cluster-operator/v2/internal/status"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -89,5 +92,65 @@ var _ = Describe("targeted CR patches", Label("integration"), func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(c.Get(ctx, key, cluster)).To(Succeed())
 		Expect(cluster.Spec.SecretBackend.Vault).To(BeNil())
+	})
+
+	It("does not overwrite a newer ReconcileSuccess condition with a stale copy", func(ctx SpecContext) {
+		env := &envtest.Environment{CRDDirectoryPaths: []string{"../../config/crd/bases"}}
+		cfg, err := env.Start()
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(func() { Expect(env.Stop()).To(Succeed()) })
+		scheme := runtime.NewScheme()
+		Expect(corev1.AddToScheme(scheme)).To(Succeed())
+		Expect(appsv1.AddToScheme(scheme)).To(Succeed())
+		Expect(discoveryv1.AddToScheme(scheme)).To(Succeed())
+		Expect(rabbitmqv1beta1.AddToScheme(scheme)).To(Succeed())
+		c, err := client.New(cfg, client.Options{Scheme: scheme})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "conditions"}})).To(Succeed())
+		cluster := &rabbitmqv1beta1.RabbitmqCluster{ObjectMeta: metav1.ObjectMeta{Name: "stale", Namespace: "conditions"}}
+		Expect(c.Create(ctx, cluster)).To(Succeed())
+		key := client.ObjectKeyFromObject(cluster)
+		r := &RabbitmqClusterReconciler{Client: c, APIReader: c}
+
+		_, err = r.updateStatusConditions(ctx, cluster)
+		Expect(err).NotTo(HaveOccurred())
+		r.setReconcileSuccess(ctx, cluster, corev1.ConditionTrue, "Success", "Finish reconciling")
+		stale := &rabbitmqv1beta1.RabbitmqCluster{}
+		Expect(c.Get(ctx, key, stale)).To(Succeed())
+
+		// A later reconciliation fails after the stale copy was read.
+		r.setReconcileSuccess(ctx, cluster, corev1.ConditionFalse, "Error", "something failed")
+
+		// The StatefulSet appears, so that the AllReplicasReady condition computed from the stale copy changes.
+		podLabels := map[string]string{"app": "stale"}
+		Expect(c.Create(ctx, &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: cluster.ChildResourceName("server"), Namespace: key.Namespace},
+			Spec: appsv1.StatefulSetSpec{
+				Selector: &metav1.LabelSelector{MatchLabels: podLabels},
+				Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: podLabels},
+					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "rabbitmq", Image: "rabbitmq"}}},
+				},
+			},
+		})).To(Succeed())
+
+		delay, err := r.updateStatusConditions(ctx, stale)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(delay).NotTo(BeZero(), "a stale status patch should be requeued")
+
+		Expect(c.Get(ctx, key, cluster)).To(Succeed())
+		var reconcileSuccess *status.RabbitmqClusterCondition
+		for i := range cluster.Status.Conditions {
+			if cluster.Status.Conditions[i].Type == status.ReconcileSuccess {
+				reconcileSuccess = &cluster.Status.Conditions[i]
+			}
+		}
+		Expect(reconcileSuccess).NotTo(BeNil())
+		Expect(reconcileSuccess.Status).To(Equal(corev1.ConditionFalse))
+
+		// With the latest version of the resource, the conditions are updated.
+		delay, err = r.updateStatusConditions(ctx, cluster)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(delay).To(BeZero())
 	})
 })
