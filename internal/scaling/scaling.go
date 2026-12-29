@@ -53,24 +53,33 @@ func (p PersistenceScaler) Scale(ctx context.Context, rmq rabbitmqv1beta1.Rabbit
 		return errors.New(msg)
 	}
 
+	stsExists := err == nil
+
 	existingPVCs, err := p.getClusterPVCs(ctx, rmq)
 	if err != nil {
 		logger.Error(err, "failed to retrieve the existing cluster PVCs")
 		return err
 	}
-	pvcsToBeScaled := p.pvcsNeedingScaling(existingPVCs, desiredCapacity)
-	if len(pvcsToBeScaled) == 0 {
-		return nil
-	}
-	logger.Info("Scaling up PVCs", "RabbitmqCluster", rmq.Name, "pvcsToBeScaled", pvcsToBeScaled)
 
-	if err := p.deleteSts(ctx, rmq); err != nil {
-		logErr := fmt.Errorf("failed to delete Statefulset from Kubernetes API: %w", err)
-		logger.Error(logErr, "Could not delete existing sts")
-		return logErr
+	// Resize the PVCs before deleting the StatefulSet, so that a rejected resize
+	// (e.g. the StorageClass does not allow volume expansion) leaves the StatefulSet in place.
+	if pvcsToBeScaled := p.pvcsNeedingScaling(existingPVCs, desiredCapacity); len(pvcsToBeScaled) > 0 {
+		logger.Info("Scaling up PVCs", "RabbitmqCluster", rmq.Name, "pvcsToBeScaled", pvcsToBeScaled)
+		if err := p.scaleUpPVCs(ctx, rmq, pvcsToBeScaled, desiredCapacity); err != nil {
+			return err
+		}
 	}
 
-	return p.scaleUpPVCs(ctx, rmq, pvcsToBeScaled, desiredCapacity)
+	// volumeClaimTemplates are immutable; the StatefulSet has to be recreated with the new capacity
+	if stsExists && existingCapacity.Cmp(desiredCapacity) == -1 {
+		if err := p.deleteSts(ctx, rmq); err != nil {
+			logErr := fmt.Errorf("failed to delete Statefulset from Kubernetes API: %w", err)
+			logger.Error(logErr, "Could not delete existing sts")
+			return logErr
+		}
+	}
+
+	return nil
 }
 
 func (p PersistenceScaler) getClusterPVCs(ctx context.Context, rmq rabbitmqv1beta1.RabbitmqCluster) ([]*corev1.PersistentVolumeClaim, error) {
